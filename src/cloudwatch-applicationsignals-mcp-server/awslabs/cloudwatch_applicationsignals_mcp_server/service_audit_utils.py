@@ -14,6 +14,7 @@
 
 """Service-specific utilities for service audit tool."""
 
+from .utils import list_services_paginated
 from datetime import datetime, timezone
 from loguru import logger
 from typing import Any, List, Optional
@@ -144,6 +145,7 @@ def validate_and_enrich_service_targets(
     Wildcard patterns should be expanded before calling this function.
     """
     enriched_targets = []
+    all_services: Optional[List[dict]] = None
 
     for idx, t in enumerate(normalized_targets, 1):
         target_type = (t.get('Type') or '').lower()
@@ -164,16 +166,18 @@ def validate_and_enrich_service_targets(
                 # Fetch service details from API to get environment
                 logger.debug(f'Fetching environment for service: {service_name}')
                 try:
-                    # Get all services to find the one we want
-                    services_response = applicationsignals_client.list_services(
-                        StartTime=datetime.fromtimestamp(unix_start, tz=timezone.utc),
-                        EndTime=datetime.fromtimestamp(unix_end, tz=timezone.utc),
-                        MaxResults=100,
-                    )
+                    # Get all services (every page, fetched once per call) to find
+                    # the one we want
+                    if all_services is None:
+                        all_services = list_services_paginated(
+                            applicationsignals_client,
+                            datetime.fromtimestamp(unix_start, tz=timezone.utc),
+                            datetime.fromtimestamp(unix_end, tz=timezone.utc),
+                        )
 
                     # Find the service with matching name
                     target_service = None
-                    for service in services_response.get('ServiceSummaries', []):
+                    for service in all_services:
                         key_attrs = service.get('KeyAttributes', {})
                         if key_attrs.get('Name') == service_name:
                             target_service = service
