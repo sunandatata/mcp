@@ -29,6 +29,10 @@ def mock_aws_clients():
     mock_xray_client = MagicMock()
     mock_synthetics_client = MagicMock()
     mock_s3_client = MagicMock()
+    # An unconfigured MagicMock returns a truthy NextToken, so a paginated
+    # list_services loop would never end. Default to one empty page; tests that
+    # need services set their own return value.
+    mock_applicationsignals_client.list_services.return_value = {'ServiceSummaries': []}
 
     # Patch the clients in all modules where they're imported
     patches = [
@@ -926,6 +930,50 @@ async def test_search_transaction_spans_empty_log_group(mock_aws_clients):
         assert 'SOURCE logGroups()' in call_args['queryString']
         assert 'filterIndex @data_format = "AWS-OTEL-TRACE-V1"' in call_args['queryString']
         assert 'fields @timestamp' in call_args['queryString']
+
+
+@pytest.mark.asyncio
+async def test_list_slis_follows_next_token(mock_aws_clients):
+    """list_slis reports services from every list_services page, not just the first."""
+    first_page = {
+        'ServiceSummaries': [
+            {'KeyAttributes': {'Name': 'page-one-service', 'Type': 'Service', 'Environment': 'a'}}
+        ],
+        'NextToken': 'page-2',
+    }
+    second_page = {
+        'ServiceSummaries': [
+            {'KeyAttributes': {'Name': 'page-two-service', 'Type': 'Service', 'Environment': 'b'}}
+        ]
+    }
+
+    with patch(
+        'awslabs.cloudwatch_applicationsignals_mcp_server.trace_tools.SLIReportClient'
+    ) as mock_sli_client:
+        with patch(
+            'awslabs.cloudwatch_applicationsignals_mcp_server.trace_tools.check_transaction_search_enabled'
+        ) as mock_check:
+            list_services = mock_aws_clients['applicationsignals_client'].list_services
+            list_services.return_value = None
+            list_services.side_effect = [first_page, second_page]
+            mock_check.return_value = (True, 'CloudWatchLogs', 'ACTIVE')
+
+            mock_report = MagicMock()
+            mock_report.breached_slo_count = 0
+            mock_report.breached_slo_names = []
+            mock_report.ok_slo_count = 1
+            mock_report.total_slo_count = 1
+            mock_report.sli_status = 'OK'
+            mock_report.start_time = datetime.now(timezone.utc) - timedelta(hours=24)
+            mock_report.end_time = datetime.now(timezone.utc)
+            mock_sli_client.return_value.generate_sli_report.return_value = mock_report
+
+            result = await list_slis(hours=24)
+
+    assert 'page-one-service' in result
+    assert 'page-two-service' in result
+    assert list_services.call_count == 2
+    assert list_services.call_args_list[1].kwargs['NextToken'] == 'page-2'
 
 
 @pytest.mark.asyncio
