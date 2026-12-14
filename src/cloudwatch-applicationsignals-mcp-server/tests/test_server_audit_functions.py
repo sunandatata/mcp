@@ -13,6 +13,9 @@ from unittest.mock import MagicMock, patch
 def mock_aws_clients():
     """Mock all AWS clients to prevent real API calls during tests."""
     mock_applicationsignals_client = MagicMock()
+    # An unconfigured MagicMock returns a truthy NextToken, so a paginated
+    # list_services loop (run by main() at startup) would never end.
+    mock_applicationsignals_client.list_services.return_value = {'ServiceSummaries': []}
 
     patches = [
         # Mock the client in server.py
