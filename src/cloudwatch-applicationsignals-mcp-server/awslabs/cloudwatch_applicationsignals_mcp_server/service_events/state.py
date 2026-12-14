@@ -83,13 +83,11 @@ def initialize_env_cache() -> int:
     global _service_env_cache
     try:
         from ..aws_clients import get_applicationsignals_client
+        from ..utils import list_services_paginated
 
         end_time = datetime.now(timezone.utc)
         start_time = end_time - timedelta(hours=24)
-        response = get_applicationsignals_client().list_services(
-            StartTime=start_time, EndTime=end_time, MaxResults=100
-        )
-        services = response.get('ServiceSummaries', [])
+        services = list_services_paginated(get_applicationsignals_client(), start_time, end_time)
         new_cache = {}
         for svc in services:
             key_attrs = svc.get('KeyAttributes', {})
