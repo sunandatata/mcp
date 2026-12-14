@@ -141,6 +141,27 @@ class TestInitializeEnvCache:
         assert count == 0
         assert state._service_env_cache == {}
 
+    def test_follows_next_token_across_pages(self):
+        """Cache services from every list_services page, not just the first."""
+        client = MagicMock()
+        client.list_services.side_effect = [
+            {
+                'ServiceSummaries': [{'KeyAttributes': {'Name': 'svc-a', 'Environment': 'prod'}}],
+                'NextToken': 'page-2',
+            },
+            {'ServiceSummaries': [{'KeyAttributes': {'Name': 'svc-b', 'Environment': 'staging'}}]},
+        ]
+        with patch(
+            'awslabs.cloudwatch_applicationsignals_mcp_server.aws_clients'
+            '.get_applicationsignals_client',
+            return_value=client,
+        ):
+            count = state.initialize_env_cache()
+        assert count == 2
+        assert state._service_env_cache == {'svc-a': 'prod', 'svc-b': 'staging'}
+        assert client.list_services.call_count == 2
+        assert client.list_services.call_args_list[1].kwargs['NextToken'] == 'page-2'
+
     def test_exception_returns_zero(self):
         """Swallow errors from list_services and return zero."""
         client = MagicMock()
