@@ -357,6 +357,47 @@ class TestValidateAndEnrichServiceTargets:
         assert result[0]['Data']['Service']['Environment'] == 'eks:test-cluster/default'
         mock_applicationsignals_client.list_services.assert_called_once()
 
+    def test_validate_enrich_finds_service_on_later_page(self):
+        """Find a service listed after the first list_services page, fetching pages once."""
+        client = Mock()
+        client.list_services.side_effect = [
+            {
+                'ServiceSummaries': [
+                    {
+                        'KeyAttributes': {
+                            'Name': 'first-page-service',
+                            'Environment': 'eks:a/default',
+                        }
+                    }
+                ],
+                'NextToken': 'page-2',
+            },
+            {
+                'ServiceSummaries': [
+                    {
+                        'KeyAttributes': {
+                            'Name': 'second-page-service',
+                            'Environment': 'eks:b/default',
+                        }
+                    }
+                ]
+            },
+        ]
+        targets = [
+            {'Type': 'service', 'Data': {'Service': {'Name': 'second-page-service'}}},
+            {'Type': 'service', 'Data': {'Service': {'Name': 'first-page-service'}}},
+        ]
+
+        result = validate_and_enrich_service_targets(targets, client, 1640995200, 1641081600)
+
+        assert [t['Data']['Service']['Environment'] for t in result] == [
+            'eks:b/default',
+            'eks:a/default',
+        ]
+        # Both pages were read once and reused for the second target.
+        assert client.list_services.call_count == 2
+        assert client.list_services.call_args_list[1].kwargs['NextToken'] == 'page-2'
+
     def test_validate_wildcard_pattern_error(self, mock_applicationsignals_client):
         """Test error when wildcard pattern found in validation."""
         targets = [{'Type': 'service', 'Data': {'Service': {'Name': '*test*'}}}]
