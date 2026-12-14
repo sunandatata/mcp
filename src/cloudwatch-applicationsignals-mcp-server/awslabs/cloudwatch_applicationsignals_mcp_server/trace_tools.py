@@ -19,7 +19,7 @@ import json
 import re
 from .aws_clients import AWS_REGION, applicationsignals_client, logs_client, xray_client
 from .sli_report_client import AWSConfig, SLIReportClient
-from .utils import remove_null_values
+from .utils import list_services_paginated, remove_null_values
 from datetime import datetime, timedelta, timezone
 from loguru import logger
 from pydantic import Field
@@ -399,13 +399,8 @@ async def list_slis(
         start_time = end_time - timedelta(hours=hours)
         logger.debug(f'Time range: {start_time} to {end_time}')
 
-        # Get all services
-        services_response = applicationsignals_client.list_services(
-            StartTime=start_time,  # type: ignore
-            EndTime=end_time,  # type: ignore
-            MaxResults=100,
-        )
-        services = services_response.get('ServiceSummaries', [])
+        # Get all services, following NextToken past the first page
+        services = list_services_paginated(applicationsignals_client, start_time, end_time)
 
         if not services:
             logger.warning('No services found in Application Signals')
