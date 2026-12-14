@@ -16,6 +16,11 @@
   - Calls the public `application-signals` dynamic instrumentation operations
     (`boto3` >= 1.43.35).
 
+### Fixed
+- `list_slis`, service-target environment lookup in `audit_services`, and the
+  startup service-environment cache now read every `ListServices` page instead
+  of only the first 100 services.
+
 ## [0.1.0] - 2025-01-18
 
 ### Added
